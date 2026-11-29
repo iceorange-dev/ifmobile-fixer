@@ -4,11 +4,8 @@ import AirliftFFI
 
 @main struct IFMobileApp: App {
     @StateObject private var model = CarrierModel()
-    init() { _ = ALGetGrappaToken(0, 0, 0, nil, 0, nil, nil, 0) }
     var body: some Scene { WindowGroup { MainView().environmentObject(model) } }
 }
-@_silgen_name("ALGetGrappaToken")
-func ALGetGrappaToken(_ version: UInt32, _ device: UInt32, _ protocolVersion: UInt32, _ buffer: UnsafeMutablePointer<UInt8>?, _ max: Int, _ size: UnsafeMutablePointer<Int>?, _ error: UnsafeMutablePointer<CChar>?, _ length: Int) -> Int32
 
 struct CarrierRow: Decodable, Identifiable {
     var slot: String; var mcc: String; var mnc: String; var bundle: String; var version: String
@@ -23,6 +20,8 @@ struct CarrierRow: Decodable, Identifiable {
 }
 struct CarrierReport: Decodable {
     var model: String; var ios: String; var build: String; var carriers: [CarrierRow]; var operation: String?
+    /// A package was sent; iOS starts using it after a restart.
+    var pending: Bool?
     func title(_ row: CarrierRow) -> String {
         // Prefer the SIM with repair history. Without any, each Docomo 44010 SIM is only a candidate.
         let known = carriers.contains { $0.ifmobile == true }
@@ -69,11 +68,11 @@ struct CarrierReport: Decodable {
         _ = PairingController.syncCanonicalPairingFile(from: url.path); refresh()
     }
     func append(_ raw: String) {
-        let line = raw.replacingOccurrences(of: #"\b\d{11,20}\b"#, with: "[識別碼]", options: .regularExpression)
+        let line = raw.replacingOccurrences(of: #"\d{11,}"#, with: "[識別碼]", options: .regularExpression)
         logs.append(line); if logs.count > 150 { logs.removeFirst(logs.count - 150) }
         let file = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("latest-operation.txt")
         try? logs.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
-        if !line.hasPrefix("airlift:") { progress = line }
+        if !line.hasPrefix("tunnel:") { progress = line }
     }
     private func endBackgroundTask() {
         if background != .invalid { UIApplication.shared.endBackgroundTask(background); background = .invalid }
@@ -81,23 +80,23 @@ struct CarrierReport: Decodable {
     func run(_ operation: String) {
         guard !busy else { return }; refresh()
         guard paired else { error = "請先完成配對或匯入配對檔"; return }
-        busy = true; logs = []; progress = operation == "inspect" ? "正在讀取手機與雙卡設定…" : "正在準備備份與連線…"
+        busy = true; logs = []; progress = operation == "inspect" ? "正在讀取手機與雙卡設定…" : "正在連線…"
         UIApplication.shared.isIdleTimerDisabled = true
         if operation != "inspect" {
-            // A write briefly moves the carrier catalog out of place. Keep running if the app leaves the
-            // foreground (incoming call, lock button, app switch) so that move is not cut in half.
+            // Keep running if the app leaves the foreground (incoming call, lock button, app switch),
+            // so the package is sent exactly once and its result is read back.
             keepAlive.startAudio()
             background = UIApplication.shared.beginBackgroundTask(withName: "CarrierOperation") { [weak self] in
                 MainActor.assumeIsolated { self?.endBackgroundTask() }
             }
         }
         let pair = PairingController.pairingFilePath(); let root = dataRoot.path
-        let trigger = Bundle.main.url(forResource: "AVEA_tr", withExtension: "ipcc")!.path
+        let bundles = Bundle.main.url(forResource: "carrier-bundles", withExtension: "zip")!.path
         let context = Unmanaged.passRetained(self).toOpaque()
         DispatchQueue.global(qos: .userInitiated).async {
             var output: UnsafeMutablePointer<CChar>?; var failure: UnsafeMutablePointer<CChar>?
-            let result = pair.withCString { p in root.withCString { r in trigger.withCString { t in operation.withCString { a in
-                im_carrier_run(p, r, t, a, { ctx, message in
+            let result = pair.withCString { p in root.withCString { r in bundles.withCString { b in operation.withCString { a in
+                im_carrier_run(p, r, b, a, { ctx, message in
                     guard let ctx, let message else { return }
                     let target = Unmanaged<CarrierModel>.fromOpaque(ctx).takeUnretainedValue()
                     let line = String(cString: message)
@@ -112,10 +111,15 @@ struct CarrierReport: Decodable {
                 self.keepAlive.stopAudio(); self.endBackgroundTask()
                 if result == 0, let json, let data = json.data(using: .utf8), let value = try? JSONDecoder().decode(CarrierReport.self, from: data) {
                     self.report = value; self.checked = Date()
-                    self.progress = operation == "inspect" ? "讀取完成" : operation == "recover" ? "中斷操作已復原" : "寫入、比對與重新載入完成"
+                    switch operation {
+                    case "inspect": self.progress = "讀取完成"
+                    case "restart": self.progress = "手機即將重新開機"
+                    default: self.progress = value.pending == true ? "已送出；重新開機後按「重新讀取」確認"
+                        : operation == "apply" ? "修復已生效" : "已還原原生設定"
+                    }
                     let docs = self.fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
                     try? data.write(to: docs.appendingPathComponent("latest-status.json"), options: .atomic)
-                } else { self.error = problem ?? "未取得有效結果，請查看紀錄"; self.progress = "操作未完成；備份已保留" }
+                } else { self.error = problem ?? "未取得有效結果，請查看紀錄"; self.progress = "操作未完成" }
                 let docs = self.fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 try? self.logs.joined(separator: "\n").write(to: docs.appendingPathComponent("latest-operation.txt"), atomically: true, encoding: .utf8)
             }
@@ -164,6 +168,7 @@ struct MainView: View {
                     Button { model.action = "apply" } label: { Label("套用語音修復", systemImage: "wrench.and.screwdriver") }.disabled(model.busy || !model.paired || pairing.running)
                     Button { model.installProfile() } label: { Label("安裝描述檔", systemImage: "arrow.down.doc") }.disabled(model.busy)
                     Button { model.action = "restore" } label: { Label("還原原生設定", systemImage: "arrow.uturn.backward") }.disabled(model.busy || !model.paired || pairing.running)
+                    Button { model.action = "restart" } label: { Label("重新開機", systemImage: "power") }.disabled(model.busy || !model.paired || pairing.running)
                 }
                 Section {
                     DisclosureGroup("配對") {
@@ -176,10 +181,7 @@ struct MainView: View {
                             Text("到設定的開發者模式選擇與 ifmobile Helper 配對。")
                         }
                     }
-                    DisclosureGroup("進階") {
-                        Button("操作紀錄") { model.showLogs = true }
-                        Button("復原中斷操作") { model.action = "recover" }.disabled(model.busy || !model.paired || pairing.running)
-                    }
+                    Button("操作紀錄") { model.showLogs = true }
                 }
             }
             .navigationTitle("ifmobile").navigationBarTitleDisplayMode(.inline)
@@ -187,11 +189,14 @@ struct MainView: View {
             .onChange(of: pairing.running) { _, running in if !running { model.refresh() } }
             .fileImporter(isPresented: $model.importing, allowedContentTypes: [.data], allowsMultipleSelection: false) { r in if case .success(let urls) = r, let u = urls.first { model.importPair(u) } }
             .alert("操作結果", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("知道了", role: .cancel) {} } message: { Text(model.error ?? "") }
-            .confirmationDialog(model.action == "restore" ? "還原日本卡" : model.action == "recover" ? "復原中斷操作" : "套用日本卡修復", isPresented: Binding(get: { model.action != nil }, set: { if !$0 { model.action = nil } }), titleVisibility: .visible) {
+            .confirmationDialog(model.action == "restart" ? "重新開機" : model.action == "restore" ? "還原日本卡" : "套用日本卡修復", isPresented: Binding(get: { model.action != nil }, set: { if !$0 { model.action = nil } }), titleVisibility: .visible) {
                 let action = model.action ?? "inspect"
                 Button("開始") { model.run(action); model.action = nil }
                 Button("取消", role: .cancel) { model.action = nil }
-            } message: { Text("請結束通話、保持 VPN 連線與 App 開啟。行動服務可能短暫中斷。") }
+            } message: {
+                Text(model.action == "restart" ? "手機會立即重新開機。開機後連上 VPN，再按「重新讀取」確認。"
+                     : "請結束通話、保持 VPN 連線與 App 開啟。送出後要重新開機才會生效。")
+            }
             .sheet(isPresented: $model.showLogs) { NavigationStack { ScrollView { Text(model.logs.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding() }.navigationTitle("操作紀錄").toolbar { Button("完成") { model.showLogs = false } } } }
         }.tint(.blue)
     }

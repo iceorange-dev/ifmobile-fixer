@@ -1,19 +1,20 @@
-//! Airlift FFI — C-callable surface for the iOS on-device exploit.
+//! C-callable core of ifmobile Helper: pairing, the device tunnel and the
+//! SIM-scoped carrier package.
 //!
 //! Exports:
 //!   al_log_init            — install the tracing subscriber
 //!   al_pairing_run_host    — RPPairing host (blocks until paired)
 //!   al_pairing_result_free — free the ALPairResult heap strings
-//!   im_carrier_run         — inspect / apply / restore / recover the carrier binding
+//!   im_carrier_run         — inspect / apply / restore the carrier package, restart the phone
 //!   al_string_free         — free any char* returned by this library
 
 use std::ffi::{c_char, c_void};
 
-pub mod exploit;
+pub mod carrier;
 pub mod ffi_util;
-pub mod grappa;
 pub mod logging;
 pub mod pairing;
+pub mod tunnel;
 
 // Re-export idevice-ffi's symbols into our staticlib (tunnel_create_rppairing,
 // afc_*, rsd_*, adapter_*, etc.) so Swift can call them directly.
@@ -103,7 +104,7 @@ pub unsafe extern "C" fn al_set_target_host(host: *const c_char) -> i32 {
             let s = ffi_util::opt_str(host, "").trim().to_string();
             if s.is_empty() { None } else { Some(s) }
         };
-        exploit::set_target_host(host_str);
+        tunnel::set_target_host(host_str);
         0
     }));
     res.unwrap_or(1)
@@ -127,7 +128,7 @@ pub unsafe extern "C" fn al_set_target_hosts(hosts: *const *const c_char, count:
                 }
             }
         }
-        exploit::set_target_hosts(list);
+        tunnel::set_target_hosts(list);
         0
     }));
     res.unwrap_or(1)
@@ -137,7 +138,7 @@ pub unsafe extern "C" fn al_set_target_hosts(hosts: *const *const c_char, count:
 #[no_mangle]
 pub extern "C" fn al_clear_target_hosts() {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        exploit::clear_target_hosts();
+        tunnel::clear_target_hosts();
     }));
 }
 

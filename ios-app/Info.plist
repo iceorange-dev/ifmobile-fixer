@@ -35,7 +35,7 @@
 		<string>_aircardprobe._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>連接這部 iPhone 的本機服務，備份及還原電信設定。</string>
+	<string>連接這部 iPhone 的本機服務，套用及還原電信設定。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,4 +1,4 @@
-// Airlift Rust core — C FFI surface.
+// ifmobile Helper Rust core — C FFI surface.
 //
 // All fallible calls return an int32 code (0 == OK). Heap strings must be
 // released with al_string_free().
@@ -19,7 +19,6 @@ extern "C" {
 // Receives every formatted log line. `msg` is only valid for the duration of
 // the call — copy it. May be called from arbitrary Rust threads.
 typedef void (*ALLogCallback)(void *ctx, const char *msg);
-int32_t im_carrier_run(const char *pair, const char *root, const char *trigger, const char *action, ALLogCallback cb, void *ctx, char **out, char **err);
 
 // Install the global tracing subscriber. Returns 0 on success, 1 if already
 // initialised. Call once at launch.
@@ -27,6 +26,19 @@ int32_t al_log_init(ALLogCallback cb, void *ctx);
 
 // Free any char* returned by this library.
 void al_string_free(char *p);
+
+// ---------------------------------------------------------------------------
+// Carrier package
+// ---------------------------------------------------------------------------
+
+// `action` is "inspect", "apply", "restore" or "restart" (restarts the phone,
+// which a changed package needs to take effect). `pair` is the pairing file,
+// `root` the app's private data folder and `bundles` the bundled
+// carrier-bundles.zip. BLOCKS — run off main thread. Returns 0 with a JSON
+// report in *out, or non-zero with a message in *err.
+int32_t im_carrier_run(const char *pair, const char *root, const char *bundles,
+                       const char *action, ALLogCallback cb, void *ctx,
+                       char **out, char **err);
 
 // ---------------------------------------------------------------------------
 // Pairing — RPPairing host

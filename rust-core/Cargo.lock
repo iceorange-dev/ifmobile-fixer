@@ -45,7 +45,6 @@ dependencies = [
  "hex",
  "idevice",
  "idevice-ffi",
- "libc",
  "plist",
  "serde",
  "serde_json",

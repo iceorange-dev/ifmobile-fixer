@@ -12,7 +12,8 @@ mkdir -p "$project_root/build" "$project_root/dist"
 # Avoid embedding the build user's home directory in Rust panic locations.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
 
-cargo test --manifest-path rust-core/Cargo.toml --locked --lib exploit::carrier::tests
+python3 scripts/fetch_bundles.py
+cargo test --manifest-path rust-core/Cargo.toml --locked --lib carrier::tests
 cargo build --manifest-path rust-core/Cargo.toml --locked --release --target aarch64-apple-ios
 
 framework_tmp="$(mktemp -d "$project_root/build/framework.XXXXXX")"
