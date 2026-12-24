@@ -1,144 +1,144 @@
-//! C-callable core of ifmobile Helper: pairing, the device tunnel and the
-//! SIM-scoped carrier package.
-//!
-//! Exports:
-//!   al_log_init            — install the tracing subscriber
-//!   al_pairing_run_host    — RPPairing host (blocks until paired)
-//!   al_pairing_result_free — free the ALPairResult heap strings
-//!   im_carrier_run         — inspect / apply / restore the carrier package, restart the phone
-//!   al_string_free         — free any char* returned by this library
+//! Core of ifmobile Helper. The app sends one [`Command`] per call and receives
+//! [`Event`]s; both are JSON unions with the same cases as in ios-app/Core.swift.
 
-use std::ffi::{c_char, c_void};
+mod pair;
+mod phone;
+mod profile;
+mod tunnel;
 
-pub mod carrier;
-pub mod ffi_util;
-pub mod logging;
-pub mod pairing;
-pub mod tunnel;
+use anyhow::{Context, Result};
+use phone::{Sim, Slot};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::ffi::{c_char, c_void, CStr};
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-// Re-export idevice-ffi's symbols into our staticlib (tunnel_create_rppairing,
-// afc_*, rsd_*, adapter_*, etc.) so Swift can call them directly.
-#[allow(unused_imports)]
-extern crate idevice_ffi;
-
-pub use pairing::{ALPairPinCb, ALPairReadyCb, ALPairResult};
-
-// ---------------------------------------------------------------------------
-// Logging
-// ---------------------------------------------------------------------------
-
-/// Install the global tracing subscriber. Returns 0 on success, 1 if already
-/// initialised. Call once at launch.
-#[no_mangle]
-pub extern "C" fn al_log_init(cb: logging::LogCallback, ctx: *mut c_void) -> i32 {
-    logging::init(cb, ctx)
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Command {
+    Pair {},
+    Profile {},
+    Read {},
+    Repair { slot: Slot },
+    Restore { slot: Slot },
 }
 
-// ---------------------------------------------------------------------------
-// Pairing
-// ---------------------------------------------------------------------------
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Event {
+    /// Offer this pairing over Bonjour.
+    Advertise {
+        name: String,
+        port: u16,
+        txt: BTreeMap<String, String>,
+    },
+    Pin {
+        code: String,
+    },
+    Paired {},
+    /// The repair is removed and the phone is asked to restart.
+    Restarting {},
+    Open {
+        url: String,
+    },
+    Phone {
+        sims: Vec<Sim>,
+    },
+    Failed {
+        message: String,
+        detail: String,
+    },
+}
 
-/// Run the RPPairing host. Blocks until a device pairs or an error occurs.
-/// Returns 0 on success. `port` 0 lets the OS pick a free port.
+/// Where events go. Dropping it sends null, which ends the app's stream however
+/// the work ended.
+struct App {
+    emit: extern "C" fn(*mut c_void, *const c_char),
+    context: *mut c_void,
+}
+
+// SAFETY: the app accepts events for `context` on any thread.
+unsafe impl Send for App {}
+
+impl App {
+    fn send(&self, event: &Event) {
+        let mut json = serde_json::to_vec(event).unwrap_or_default();
+        json.push(0);
+        (self.emit)(self.context, json.as_ptr().cast());
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        (self.emit)(self.context, std::ptr::null());
+    }
+}
+
+/// Runs `work` for at most `seconds`. If it fails, the user reads `problem`.
+async fn within<T, E>(
+    seconds: u64,
+    problem: &'static str,
+    work: impl Future<Output = Result<T, E>>,
+) -> Result<T>
+where
+    Result<T, E>: Context<T, E>,
+{
+    tokio::time::timeout(Duration::from_secs(seconds), work)
+        .await
+        .context(problem)?
+        .context(problem)
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn run(command: &str, pairing: &Path, app: &App) -> Result<()> {
+    let result = execute(serde_json::from_str(command)?, pairing, app).await;
+    // Gives the tunnel time to tell the phone that its connections are closed.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    result
+}
+
+async fn execute(command: Command, pairing: &Path, app: &App) -> Result<()> {
+    match command {
+        Command::Pair {} => pair::pair(pairing, app).await,
+        Command::Profile {} => profile::serve(app).await,
+        Command::Read {} => phone::read(pairing, app).await,
+        Command::Repair { slot } => phone::repair(slot, pairing, app).await,
+        Command::Restore { slot } => phone::restore(slot, pairing, app).await,
+    }
+}
+
+/// Runs one command on its own thread and returns at once. `emit` receives each
+/// event as JSON and finally null, after which `context` is no longer used.
 ///
 /// # Safety
-/// All `*const c_char` args must be null or valid C strings.
-/// `out` must point to a writable `ALPairResult`.
+/// `command` and `pairing`, the path of the pairing file, must be C strings.
 #[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn al_pairing_run_host(
-    bind_addr: *const c_char,
-    port: u16,
-    name: *const c_char,
-    model: *const c_char,
-    out_path: *const c_char,
-    host_alt_irk_hex: *const c_char,
-    ready_cb: ALPairReadyCb,
-    pin_cb: ALPairPinCb,
-    ctx: *mut c_void,
-    out: *mut ALPairResult,
-) -> i32 {
-    pairing::run_host(
-        bind_addr, port, name, model, out_path, host_alt_irk_hex,
-        ready_cb, pin_cb, ctx, out,
-    )
-}
-
-/// Free the heap strings inside an `ALPairResult`.
-///
-/// # Safety
-/// `r` must be null or a `ALPairResult` populated by `al_pairing_run_host`.
-#[no_mangle]
-pub unsafe extern "C" fn al_pairing_result_free(r: *mut ALPairResult) {
-    pairing::result_free(r)
-}
-
-// ---------------------------------------------------------------------------
-// Strings
-// ---------------------------------------------------------------------------
-
-/// Free any `*mut c_char` returned by this library.
-///
-/// # Safety
-/// `p` must be null or a pointer returned by one of this library's functions.
-#[no_mangle]
-pub unsafe extern "C" fn al_string_free(p: *mut c_char) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ffi_util::string_free(p);
-    }));
-}
-
-// ---------------------------------------------------------------------------
-// Target Host Configuration
-// ---------------------------------------------------------------------------
-
-/// Set the primary target host/IP (e.g. "10.7.0.1") to dial first for RSD and tunnel operations.
-/// Passing NULL or empty string resets to None.
-/// Returns 0 on success.
-#[no_mangle]
-pub unsafe extern "C" fn al_set_target_host(host: *const c_char) -> i32 {
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let host_str = if host.is_null() {
-            None
-        } else {
-            let s = ffi_util::opt_str(host, "").trim().to_string();
-            if s.is_empty() { None } else { Some(s) }
-        };
-        tunnel::set_target_host(host_str);
-        0
-    }));
-    res.unwrap_or(1)
-}
-
-/// Set additional candidate target hosts (e.g. from local interface discovery).
-/// `hosts` is an array of C-strings of length `count`.
-/// Returns 0 on success.
-#[no_mangle]
-pub unsafe extern "C" fn al_set_target_hosts(hosts: *const *const c_char, count: usize) -> i32 {
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut list = Vec::new();
-        if !hosts.is_null() {
-            for i in 0..count {
-                let p = *hosts.add(i);
-                if !p.is_null() {
-                    let s = ffi_util::opt_str(p, "").trim().to_string();
-                    if !s.is_empty() && !list.contains(&s) {
-                        list.push(s);
-                    }
-                }
-            }
+pub unsafe extern "C" fn im_run(
+    command: *const c_char,
+    pairing: *const c_char,
+    emit: extern "C" fn(*mut c_void, *const c_char),
+    context: *mut c_void,
+) {
+    // SAFETY: guaranteed by the caller.
+    let text = |p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+    let (command, pairing) = (text(command), PathBuf::from(text(pairing)));
+    let app = App { emit, context };
+    let work = move || {
+        if let Err(error) = run(&command, &pairing, &app) {
+            app.send(&Event::Failed { message: error.to_string(), detail: format!("{error:#}") });
         }
-        tunnel::set_target_hosts(list);
-        0
-    }));
-    res.unwrap_or(1)
+    };
+    // The connection needs more stack than iOS gives its worker threads. If no
+    // thread starts, dropping `app` still ends the stream.
+    drop(std::thread::Builder::new().stack_size(8 << 20).spawn(work));
 }
 
-/// Clear custom target host settings, reverting to default tunnel IP fallbacks.
+/// Whether the WireGuard tunnel is on. From the first call on, this app answers
+/// at its other end.
 #[no_mangle]
-pub extern "C" fn al_clear_target_hosts() {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        tunnel::clear_target_hosts();
-    }));
+pub extern "C" fn im_tunnel() -> bool {
+    tunnel::start();
+    tunnel::is_on()
 }
-

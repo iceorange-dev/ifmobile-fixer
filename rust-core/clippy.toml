@@ -1,0 +1,7 @@
+cognitive-complexity-threshold = 8
+excessive-nesting-threshold = 5
+too-many-arguments-threshold = 4
+too-many-lines-threshold = 40
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
