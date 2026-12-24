@@ -104,7 +104,7 @@ pub(crate) struct Sim {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Condition {
-    /// Not on the Docomo network, which ifmobile uses.
+    /// Not on the Docomo network.
     Other,
     Broken,
     /// Broken, and the app has no repair for this phone.
@@ -172,7 +172,7 @@ impl Phone {
         let pairing = RpPairingFile::read_from_file(pairing).await;
         let mut pairing = pairing.context("讀不到配對；請重新配對")?;
         // WireGuard may take 5 seconds to notice that the app is back.
-        let silent = "手機沒有回應；請連上 Wi-Fi，並重新開關 WireGuard 的 ifmobile 通道";
+        let silent = "手機沒有回應；請連上 Wi-Fi，並重新開關 WireGuard 通道";
         let stream = within(10, silent, TcpStream::connect((tunnel::PHONE, 49152))).await?;
         let mut client = RemotePairingClient::new(RpPairingSocket::new(stream), "ifmobile");
         // Only a phone that does not know the pairing asks for the code.

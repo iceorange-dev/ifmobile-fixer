@@ -1,4 +1,4 @@
-//! Core of ifmobile Helper. The app sends one [`Command`] per call and receives
+//! Core of the app. The app sends one [`Command`] per call and receives
 //! [`Event`]s; both are JSON unions with the same cases as in ios-app/Core.swift.
 
 mod pair;

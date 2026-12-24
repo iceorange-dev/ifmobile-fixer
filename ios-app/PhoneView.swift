@@ -72,7 +72,7 @@ struct ProfileCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("漫遊語音描述檔", systemImage: "doc.badge.gearshape").font(.headline)
-            Text("修復後安裝一次。先把行動數據切到 ifmobile 並關閉它的數據漫遊，裝好再切回來。").font(.subheadline)
+            Text("修復後安裝一次。先把行動數據切到修復的 SIM 並關閉它的數據漫遊，裝好再切回來。").font(.subheadline)
             Button("安裝描述檔", systemImage: "arrow.down") { model.run(.profile) }.buttonStyle(.glass)
         }
         .padding(20)
@@ -109,18 +109,18 @@ extension SIM.Condition {
             Look(title: "其他門號", text: "不受影響。", symbol: "simcard", tint: .gray)
         case .broken:
             Look(
-                title: "ifmobile 尚未修復", text: "在台灣有訊號，但無法撥號。", symbol: "phone.down.circle.fill", tint: .orange
+                title: "尚未修復", text: "如果有訊號卻無法撥號，可以修復。", symbol: "phone.down.circle.fill", tint: .orange
             )
         case .unsupported:
             Look(
-                title: "ifmobile 無法修復", text: "App 還不支援這個機型或 iOS 版本。", symbol: "xmark.circle.fill", tint: .red
+                title: "無法修復", text: "App 還不支援這個機型或 iOS 版本。", symbol: "xmark.circle.fill", tint: .red
             )
         case .outdated:
             Look(
-                title: "ifmobile 需要更新", text: "修復設定與這版 iOS 不同。", symbol: "arrow.clockwise.circle.fill",
+                title: "需要更新", text: "修復設定與這版 iOS 不同。", symbol: "arrow.clockwise.circle.fill",
                 tint: .orange)
         case .repaired:
-            Look(title: "ifmobile 已修復", text: "收到訊號後就能撥號。", symbol: "checkmark.circle.fill", tint: .green)
+            Look(title: "已修復", text: "收到訊號後就能撥號。", symbol: "checkmark.circle.fill", tint: .green)
         }
     }
 }

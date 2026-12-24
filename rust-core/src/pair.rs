@@ -8,7 +8,7 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use tokio::net::TcpListener;
 
-const NAME: &str = "ifmobile Helper";
+const NAME: &str = "日卡漫遊修復";
 
 pub(crate) async fn pair(path: &Path, app: &App) -> Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;

@@ -21,7 +21,7 @@
 				</dict>
 			</array>
 			<key>PayloadDisplayName</key>
-			<string>ifmobile 漫遊語音 APN</string>
+			<string>日卡漫遊語音 APN</string>
 			<key>PayloadIdentifier</key>
 			<string>com.iceorange.ifmobile.test-i.native-ims.cellular</string>
 			<key>PayloadOrganization</key>
@@ -33,11 +33,11 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadDescription</key>
-			<string>ifmobile 語音連線設定。</string>
+			<string>日卡語音連線設定。</string>
 		</dict>
 	</array>
 	<key>PayloadDisplayName</key>
-	<string>ifmobile 漫遊語音設定</string>
+	<string>日卡漫遊語音設定</string>
 	<key>PayloadIdentifier</key>
 	<string>com.iceorange.ifmobile.test-i</string>
 	<key>PayloadRemovalDisallowed</key>
@@ -49,7 +49,7 @@
 	<key>PayloadVersion</key>
 	<integer>1</integer>
 	<key>PayloadDescription</key>
-	<string>ifmobile 漫遊語音設定。</string>
+	<string>日卡漫遊語音設定。</string>
 	<key>PayloadOrganization</key>
 	<string>個人修復工具</string>
 </dict>

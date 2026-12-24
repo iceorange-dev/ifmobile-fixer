@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks everything, then makes dist/ifmobile-Helper-v*-unsigned.ipa.
+# Checks everything, then makes dist/jp-sim-voice-fixer-v*-unsigned.ipa.
 # Needs Xcode, Rust, uv and XcodeGen.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,7 +23,7 @@ xcodegen generate --quiet
 xcodebuild -quiet -scheme IFMobileHelper -configuration Release -sdk iphoneos -derivedDataPath build/xcode
 
 app=build/xcode/Build/Products/Release-iphoneos/IFMobileHelper.app
-ipa=ifmobile-Helper-v$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")-unsigned.ipa
+ipa=jp-sim-voice-fixer-v$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")-unsigned.ipa
 mkdir -p build/ipa/Payload dist
 cp -R "$app" build/ipa/Payload
 xcrun strip -S build/ipa/Payload/IFMobileHelper.app/IFMobileHelper

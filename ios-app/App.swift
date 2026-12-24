@@ -13,7 +13,7 @@ struct MainView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(.systemGroupedBackground))
-                .navigationTitle("ifmobile")
+                .navigationTitle("日卡漫遊修復")
         }
         .animation(.smooth, value: model.screen)
         .task { model.start() }
@@ -26,14 +26,14 @@ struct MainView: View {
         case .pairing:
             Step(
                 symbol: "iphone.badge.checkmark", title: "與這支手機配對",
-                text: "只需要做一次。開始後到「設定」選擇 ifmobile Helper，再輸入這裡顯示的配對碼。"
+                text: "只需要做一次。開始後到「設定」選擇「日卡漫遊修復」，再輸入這裡顯示的配對碼。"
             ) {
                 Button("開始配對", systemImage: "link") { model.run(.pair) }.buttonStyle(.glassProminent)
             }
         case .busy(let text): Step(symbol: "simcard.2.fill", title: text) {}
         case .choosing:
             Step(
-                symbol: "gear", title: "到「設定」選擇 ifmobile Helper",
+                symbol: "gear", title: "到「設定」選擇「日卡漫遊修復」",
                 text: "在「隱私權與安全性 → 開發者模式」最下方。"
             ) {
                 Button("取消", role: .cancel) { model.cancel() }.buttonStyle(.glass)
@@ -86,7 +86,7 @@ struct TunnelStep: View {
     var body: some View {
         Step(
             symbol: "network", title: "開啟 WireGuard 通道",
-            text: "第一次使用時按「加入設定」並選擇 WireGuard，再到 WireGuard 開啟 ifmobile。通道只連回這支手機。"
+            text: "第一次使用時按「加入設定」並選擇 WireGuard，再到 WireGuard 開啟通道。它只連回這支手機。"
         ) {
             if let configuration, let store {
                 ShareLink(item: configuration) { Label("加入設定", systemImage: "plus") }
